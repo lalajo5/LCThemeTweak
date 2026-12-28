@@ -23,6 +23,7 @@ jobs:
             -fobjc-arc \
             -framework Foundation \
             -framework UIKit \
+            -framework CoreGraphics \
             -install_name @rpath/ThemeTweak.dylib \
             ThemeTweak.m \
             -o ThemeTweak.dylib
