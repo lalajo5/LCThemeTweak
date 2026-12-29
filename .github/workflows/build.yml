@@ -24,6 +24,7 @@ jobs:
             -framework Foundation \
             -framework UIKit \
             -framework CoreGraphics \
+            -framework QuartzCore \
             -install_name @rpath/ThemeTweak.dylib \
             ThemeTweak.m \
             -o ThemeTweak.dylib
