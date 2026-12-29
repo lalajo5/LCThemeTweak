@@ -1,36 +1,526 @@
-name: Build LCThemeTweak
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+@interface LCThemeStudioVC : UIViewController <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
+@property (nonatomic, copy) void (^onUpdate)(void);
+@end
 
-jobs:
-  build:
-    runs-on: macos-latest
+@interface LCThemeController : NSObject
+@property (nonatomic, strong) UIButton *themeButton;
+@property (nonatomic, strong) UIImageView *bgImageView;
+@property (nonatomic, strong) CAGradientLayer *gradientLayer;
+@property (nonatomic, strong) UIVisualEffectView *blurView;
+@property (nonatomic, strong) UIView *dimView;
++ (instancetype)shared;
+- (void)setup;
+- (void)applyAll;
+- (NSArray<NSDictionary *> *)accentPresets;
+- (NSArray<NSDictionary *> *)gradientPresets;
+- (NSArray<NSString *> *)fontPresets;
+- (NSString *)savedBgPath;
+- (UIColor *)currentAccentColor;
+@end
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+// Swizzle UIFont so custom font styles apply across labels and buttons
+static NSString *gSelectedFontStyle = @"Default";
 
-      - name: Compile ThemeTweak.dylib
-        run: |
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          clang -arch arm64 \
-            -isysroot "$SDK" \
-            -miphoneos-version-min=15.0 \
-            -dynamiclib \
-            -fobjc-arc \
-            -framework Foundation \
-            -framework UIKit \
-            -framework CoreGraphics \
-            -install_name @rpath/ThemeTweak.dylib \
-            ThemeTweak.m \
-            -o ThemeTweak.dylib
-          codesign -f -s - ThemeTweak.dylib
+@implementation UIFont (LCThemeFont)
++ (void)load {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        Method origSys = class_getClassMethod(self, @selector(systemFontOfSize:));
+        Method swizSys = class_getClassMethod(self, @selector(lc_systemFontOfSize:));
+        if (origSys && swizSys) method_exchangeImplementations(origSys, swizSys);
 
-      - name: Upload ThemeTweak.dylib
-        uses: actions/upload-artifact@v4
-        with:
-          name: ThemeTweak-dylib
-          path: ThemeTweak.dylib
+        Method origBold = class_getClassMethod(self, @selector(boldSystemFontOfSize:));
+        Method swizBold = class_getClassMethod(self, @selector(lc_boldSystemFontOfSize:));
+        if (origBold && swizBold) method_exchangeImplementations(origBold, swizBold);
+    });
+}
+
++ (UIFont *)lc_customFontWithSize:(CGFloat)size bold:(BOOL)bold {
+    if ([gSelectedFontStyle isEqualToString:@"Monospace"]) {
+        return [UIFont monospacedSystemFontOfSize:size weight:bold ? UIFontWeightBold : UIFontWeightRegular];
+    } else if ([gSelectedFontStyle isEqualToString:@"Serif"]) {
+        UIFontDescriptor *desc = [[UIFont systemFontOfSize:size weight:bold ? UIFontWeightBold : UIFontWeightRegular].fontDescriptor
+                                  fontDescriptorWithDesign:UIFontDescriptorSystemDesignSerif];
+        return desc ? [UIFont fontWithDescriptor:desc size:size] : [self lc_systemFontOfSize:size];
+    } else if ([gSelectedFontStyle isEqualToString:@"Rounded"]) {
+        UIFontDescriptor *desc = [[UIFont systemFontOfSize:size weight:bold ? UIFontWeightBold : UIFontWeightRegular].fontDescriptor
+                                  fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+        return desc ? [UIFont fontWithDescriptor:desc size:size] : [self lc_systemFontOfSize:size];
+    } else if ([gSelectedFontStyle isEqualToString:@"Avenir"]) {
+        NSString *name = bold ? @"AvenirNext-DemiBold" : @"AvenirNext-Regular";
+        UIFont *f = [UIFont fontWithName:name size:size];
+        return f ?: (bold ? [self lc_boldSystemFontOfSize:size] : [self lc_systemFontOfSize:size]);
+    }
+    return bold ? [self lc_boldSystemFontOfSize:size] : [self lc_systemFontOfSize:size];
+}
+
++ (UIFont *)lc_systemFontOfSize:(CGFloat)fontSize {
+    return [self lc_customFontWithSize:fontSize bold:NO];
+}
+
++ (UIFont *)lc_boldSystemFontOfSize:(CGFloat)fontSize {
+    return [self lc_customFontWithSize:fontSize bold:YES];
+}
+@end
+
+@implementation LCThemeController
+
++ (instancetype)shared {
+    static LCThemeController *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[LCThemeController alloc] init];
+        NSString *savedFont = [[NSUserDefaults standardUserDefaults] stringForKey:@"LCThemeFontStyle"];
+        if (savedFont) gSelectedFontStyle = savedFont;
+    });
+    return instance;
+}
+
+- (NSArray<NSDictionary *> *)accentPresets {
+    return @[
+        @{@"name": @"Default Blue", @"color": [UIColor systemBlueColor]},
+        @{@"name": @"Cyber Purple", @"color": [UIColor systemPurpleColor]},
+        @{@"name": @"Crimson Red", @"color": [UIColor systemRedColor]},
+        @{@"name": @"Neon Green", @"color": [UIColor systemGreenColor]},
+        @{@"name": @"Royal Gold", @"color": [UIColor systemOrangeColor]},
+        @{@"name": @"Electric Cyan", @"color": [UIColor systemTealColor]},
+        @{@"name": @"Hot Pink", @"color": [UIColor systemPinkColor]},
+        @{@"name": @"Indigo Night", @"color": [UIColor systemIndigoColor]},
+        @{@"name": @"Mint Fresh", @"color": [UIColor systemMintColor]},
+        @{@"name": @"Solar Yellow", @"color": [UIColor systemYellowColor]}
+    ];
+}
+
+- (NSArray<NSDictionary *> *)gradientPresets {
+    return @[
+        @{@"name": @"None", @"colors": @[]},
+        @{@"name": @"Cyberpunk Neon", @"colors": @[
+            (id)[UIColor colorWithRed:0.12 green:0.04 blue:0.28 alpha:1.0].CGColor,
+            (id)[UIColor colorWithRed:0.45 green:0.06 blue:0.42 alpha:1.0].CGColor,
+            (id)[UIColor colorWithRed:0.05 green:0.25 blue:0.45 alpha:1.0].CGColor
+        ]},
+        @{@"name": @"Midnight Ocean", @"colors": @[
+            (id)[UIColor colorWithRed:0.02 green:0.07 blue:0.18 alpha:1.0].CGColor,
+            (id)[UIColor colorWithRed:0.05 green:0.22 blue:0.38 alpha:1.0].CGColor
+        ]},
+        @{@"name": @"Sunset Vaporwave", @"colors": @[
+            (id)[UIColor colorWithRed:0.28 green:0.06 blue:0.24 alpha:1.0].CGColor,
+            (id)[UIColor colorWithRed:0.65 green:0.18 blue:0.22 alpha:1.0].CGColor,
+            (id)[UIColor colorWithRed:0.15 green:0.08 blue:0.25 alpha:1.0].CGColor
+        ]},
+        @{@"name": @"Emerald Matrix", @"colors": @[
+            (id)[UIColor colorWithRed:0.02 green:0.12 blue:0.06 alpha:1.0].CGColor,
+            (id)[UIColor colorWithRed:0.04 green:0.28 blue:0.14 alpha:1.0].CGColor
+        ]},
+        @{@"name": @"Obsidian Gold", @"colors": @[
+            (id)[UIColor colorWithRed:0.08 green:0.08 blue:0.09 alpha:1.0].CGColor,
+            (id)[UIColor colorWithRed:0.28 green:0.21 blue:0.06 alpha:1.0].CGColor
+        ]}
+    ];
+}
+
+- (NSArray<NSString *> *)fontPresets {
+    return @[@"Default", @"Rounded", @"Monospace", @"Serif", @"Avenir"];
+}
+
+- (UIColor *)colorFromHex:(NSString *)hex {
+    NSString *clean = [[hex stringByReplacingOccurrencesOfString:@"#" withString:@""] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (clean.length != 6) return nil;
+    unsigned int rgb = 0;
+    [[NSScanner scannerWithString:clean] scanHexInt:&rgb];
+    return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0
+                           green:((rgb >> 8) & 0xFF) / 255.0
+                            blue:(rgb & 0xFF) / 255.0
+                           alpha:1.0];
+}
+
+- (UIColor *)currentAccentColor {
+    NSString *customHex = [[NSUserDefaults standardUserDefaults] stringForKey:@"LCThemeCustomHex"];
+    if (customHex.length > 0) {
+        UIColor *c = [self colorFromHex:customHex];
+        if (c) return c;
+    }
+    NSInteger idx = [[NSUserDefaults standardUserDefaults] integerForKey:@"LCThemeIndex"];
+    NSArray *presets = [self accentPresets];
+    if (idx < 0 || idx >= presets.count) idx = 0;
+    return presets[idx][@"color"];
+}
+
+- (UIWindow *)activeWindow {
+    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+        if ([scene isKindOfClass:[UIWindowScene class]]) {
+            UIWindowScene *ws = (UIWindowScene *)scene;
+            for (UIWindow *w in ws.windows) {
+                if (w.isKeyWindow) return w;
+            }
+            if (ws.windows.firstObject) return ws.windows.firstObject;
+        }
+    }
+    return nil;
+}
+
+- (NSString *)savedBgPath {
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    return [docs stringByAppendingPathComponent:@"LCThemeCustomBG.jpg"];
+}
+
+- (void)setup {
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                      object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification * _Nonnull note) {
+        [self applyAll];
+    }];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self applyAll];
+    });
+}
+
+- (void)makeViewsTransparent:(UIView *)view depth:(int)depth {
+    if (depth > 9 || view == self.bgImageView || view == self.blurView || view == self.dimView || view == self.themeButton) return;
+    if (![view isKindOfClass:[UISwitch class]] && ![view isKindOfClass:[UIButton class]] && ![view isKindOfClass:[UISlider class]]) {
+        view.backgroundColor = [UIColor clearColor];
+    }
+    for (UIView *sub in view.subviews) {
+        [self makeViewsTransparent:sub depth:depth + 1];
+    }
+}
+
+- (void)applyAll {
+    NSString *savedFont = [[NSUserDefaults standardUserDefaults] stringForKey:@"LCThemeFontStyle"];
+    gSelectedFontStyle = savedFont ?: @"Default";
+
+    UIWindow *win = [self activeWindow];
+    if (!win) return;
+
+    // 1. Appearance Mode (0 = System, 1 = Dark, 2 = Light)
+    NSInteger appearanceMode = [[NSUserDefaults standardUserDefaults] integerForKey:@"LCThemeAppearance"];
+    if (appearanceMode == 1) {
+        win.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    } else if (appearanceMode == 2) {
+        win.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+    } else {
+        win.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+    }
+
+    // 2. Background (Photo or Gradient)
+    NSData *imgData = [NSData dataWithContentsOfFile:[self savedBgPath]];
+    NSInteger gradIdx = [[NSUserDefaults standardUserDefaults] integerForKey:@"LCThemeGradientIndex"];
+    NSArray *grads = [self gradientPresets];
+    if (gradIdx < 0 || gradIdx >= grads.count) gradIdx = 0;
+    BOOL hasCustomBG = (imgData != nil || gradIdx > 0);
+
+    if (hasCustomBG) {
+        if (!self.bgImageView) {
+            self.bgImageView = [[UIImageView alloc] initWithFrame:win.bounds];
+Use code with caution.
+self.bgImageView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+self.bgImageView.contentMode = UIViewContentModeScaleAspectFill;
+self.bgImageView.clipsToBounds = YES;
+[win insertSubview:self.bgImageView atIndex:0];
+self.gradientLayer = [CAGradientLayer layer];
+self.gradientLayer.frame = self.bgImageView.bounds;
+self.gradientLayer.startPoint = CGPointMake(0, 0);
+self.gradientLayer.endPoint = CGPointMake(1, 1);
+[self.bgImageView.layer addSublayer:self.gradientLayer];
+self.blurView = [[UIVisualEffectView alloc] initWithFrame:self.bgImageView.bounds];
+self.blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+[self.bgImageView addSubview:self.blurView];
+self.dimView = [[UIView alloc] initWithFrame:self.bgImageView.bounds];
+self.dimView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+[self.bgImageView addSubview:self.dimView];
+}
+self.bgImageView.frame = win.bounds;
+self.gradientLayer.frame = self.bgImageView.bounds;
+if (imgData) {
+self.bgImageView.image = [UIImage imageWithData:imgData];
+self.gradientLayer.hidden = YES;
+} else {
+self.bgImageView.image = nil;
+self.gradientLayer.hidden = NO;
+self.gradientLayer.colors = grads[gradIdx][@"colors"];
+}
+NSInteger blurMode = [[NSUserDefaults standardUserDefaults] integerForKey:@"LCThemeBlurMode"];
+if (blurMode == 1) {
+self.blurView.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+} else if (blurMode == 2) {
+self.blurView.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialLight];
+} else if (blurMode == 3) {
+self.blurView.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+} else {
+self.blurView.effect = nil;
+}
+float dimAlpha = [[NSUserDefaults standardUserDefaults] floatForKey:@"LCThemeDimAlpha"];
+self.dimView.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:dimAlpha];
+[win sendSubviewToBack:self.bgImageView];
+if (win.rootViewController.view) {
+[self makeViewsTransparent:win.rootViewController.view depth:0];
+}
+} else {
+[self.bgImageView removeFromSuperview];
+self.bgImageView = nil;
+}
+// 3. Accent Color
+UIColor *chosen = [self currentAccentColor];
+[UIView appearance].tintColor = chosen;
+[UINavigationBar appearance].tintColor = chosen;
+[UITabBar appearance].tintColor = chosen;
+[UISwitch appearance].onTintColor = chosen;
+win.tintColor = chosen;
+// 4. Floating Button
+[self addFloatingButton];
+NSArray *icons = @[@"🎨", @"✨", @"🌙", @"•"];
+NSInteger iconIdx = [[NSUserDefaults standardUserDefaults] integerForKey:@"LCThemeButtonIcon"];
+if (iconIdx < 0 || iconIdx >= icons.count) iconIdx = 0;
+[self.themeButton setTitle:icons[iconIdx] forState:UIControlStateNormal];
+self.themeButton.backgroundColor = [chosen colorWithAlphaComponent:0.92];
+[win bringSubviewToFront:self.themeButton];
+}
+• (void)addFloatingButton {
+UIWindow *win = [self activeWindow];
+if (!win || self.themeButton) return;UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
+btn.frame = CGRectMake(win.bounds.size.width - 58, 120, 44, 44);
+btn.layer.cornerRadius = 22;
+btn.clipsToBounds = YES;
+btn.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightBold];
+btn.layer.borderWidth = 1.5;
+btn.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.8].CGColor;[btn addTarget:self action:@selector(openStudio) forControlEvents:UIControlEventTouchUpInside];
+UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleDrag:)];
+[btn addGestureRecognizer:pan];[win addSubview:btn];
+self.themeButton = btn;
+}
+• (void)handleDrag:(UIPanGestureRecognizer *)pan {
+UIView *view = pan.view;
+CGPoint translation = [pan translationInView:view.superview];view.center = CGPointMake(view.center.x + translation.x, view.center.y + translation.y);
+[pan setTranslation:CGPointZero inView:view.superview];
+}
+• (void)openStudio {
+UIWindow *win = [self activeWindow];
+UIViewController *rootVC = win.rootViewController;
+while (rootVC.presentedViewController) {
+rootVC = rootVC.presentedViewController;
+}LCThemeStudioVC *studio = [[LCThemeStudioVC alloc] init];
+studio.onUpdate = ^{
+[self applyAll];
+};
+UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:studio];
+nav.modalPresentationStyle = UIModalPresentationPageSheet;
+[rootVC presentViewController:nav animated:YES completion:nil];
+}
+@end
+@implementation LCThemeStudioVC
+• (void)viewDidLoad {
+[super viewDidLoad];
+self.title = @"🎨 Theme Studio";
+self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+target:self
+action:@selector(closeStudio)];UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+[self.view addSubview:scroll];UIStackView *stack = [[UIStackView alloc] init];
+stack.axis = UILayoutConstraintAxisVertical;
+stack.spacing = 18;
+stack.translatesAutoresizingMaskIntoConstraints = NO;
+[scroll addSubview:stack];[NSLayoutConstraint activateConstraints:@[
+[stack.topAnchor constraintEqualToAnchor:scroll.topAnchor constant:16],
+[stack.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor constant:16],
+[stack.trailingAnchor constraintEqualToAnchor:scroll.trailingAnchor constant:-16],
+[stack.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:-30],
+[stack.widthAnchor constraintEqualToAnchor:scroll.widthAnchor constant:-32]
+]];// SECTION 1: ACCENT COLORS
+[stack addArrangedSubview:[self sectionLabel:@"ACCENT COLOR PRESETS"]];
+UIScrollView *colorScroll = [[UIScrollView alloc] init];
+colorScroll.showsHorizontalScrollIndicator = NO;
+[colorScroll.heightAnchor constraintEqualToConstant:52].active = YES;UIStackView *colorRow = [[UIStackView alloc] init];
+colorRow.axis = UILayoutConstraintAxisHorizontal;
+colorRow.spacing = 12;
+colorRow.translatesAutoresizingMaskIntoConstraints = NO;
+[colorScroll addSubview:colorRow];
+[NSLayoutConstraint activateConstraints:@[
+[colorRow.topAnchor constraintEqualToAnchor:colorScroll.topAnchor constant:4],
+[colorRow.leadingAnchor constraintEqualToAnchor:colorScroll.leadingAnchor],
+[colorRow.trailingAnchor constraintEqualToAnchor:colorScroll.trailingAnchor],
+[colorRow.bottomAnchor constraintEqualToAnchor:colorScroll.bottomAnchor constant:-4]
+]];NSArray *accents = [[LCThemeController shared] accentPresets];
+for (NSInteger i = 0; i < accents.count; i++) {
+UIButton *swatch = [UIButton buttonWithType:UIButtonTypeCustom];
+swatch.tag = i;
+swatch.backgroundColor = accents[i][@"color"];
+swatch.layer.cornerRadius = 22;
+swatch.layer.borderWidth = 2;
+swatch.layer.borderColor = [UIColor whiteColor].CGColor;
+[swatch.widthAnchor constraintEqualToConstant:44].active = YES;
+[swatch.heightAnchor constraintEqualToConstant:44].active = YES;
+[swatch addTarget:self action:@selector(pickAccent:) forControlEvents:UIControlEventTouchUpInside];
+[colorRow addArrangedSubview:swatch];
+}
+[stack addArrangedSubview:colorScroll];UIButton *hexBtn = [self actionButton:@"#️⃣ Enter Custom Hex Color" color:[UIColor secondarySystemGroupedBackgroundColor] textColor:[UIColor labelColor]];
+[hexBtn addTarget:self action:@selector(promptHexColor) forControlEvents:UIControlEventTouchUpInside];
+[stack addArrangedSubview:hexBtn];// SECTION 2: FONT STYLE
+[stack addArrangedSubview:[self sectionLabel:@"FONT STYLE (RESTART APP TO APPLY EVERYWHERE)"]];
+NSArray *fonts = [[LCThemeController shared] fontPresets];
+UISegmentedControl *fontSeg = [[UISegmentedControl alloc] initWithItems:fonts];
+NSString *curFont = [[NSUserDefaults standardUserDefaults] stringForKey:@"LCThemeFontStyle"] ?: @"Default";
+NSInteger fontIdx = [fonts indexOfObject:curFont];
+fontSeg.selectedSegmentIndex = (fontIdx == NSNotFound) ? 0 : fontIdx;
+[fontSeg addTarget:self action:@selector(fontChanged:) forControlEvents:UIControlEventValueChanged];
+[stack addArrangedSubview:fontSeg];// SECTION 3: WALLPAPER & GRADIENTS
+[stack addArrangedSubview:[self sectionLabel:@"WALLPAPER & GRADIENTS"]];
+UIButton *photoBtn = [self actionButton:@"🖼️ Choose Wallpaper from Photos" color:[[LCThemeController shared] currentAccentColor] textColor:[UIColor whiteColor]];
+[photoBtn addTarget:self action:@selector(pickPhoto) forControlEvents:UIControlEventTouchUpInside];
+[stack addArrangedSubview:photoBtn];NSArray *grads = [[LCThemeController shared] gradientPresets];
+for (NSInteger i = 1; i < grads.count; i++) {
+UIButton *gBtn = [self actionButton:[NSString stringWithFormat:@"🌈 Gradient: %@", grads[i][@"name"]]
+color:[UIColor secondarySystemGroupedBackgroundColor]
+textColor:[UIColor labelColor]];
+gBtn.tag = i;
+[gBtn addTarget:self action:@selector(pickGradient:) forControlEvents:UIControlEventTouchUpInside];
+[stack addArrangedSubview:gBtn];
+}UIButton *clearBgBtn = [self actionButton:@"🗑️ Clear Wallpaper / Gradient" color:[UIColor secondarySystemGroupedBackgroundColor] textColor:[UIColor systemRedColor]];
+[clearBgBtn addTarget:self action:@selector(clearBackground) forControlEvents:UIControlEventTouchUpInside];
+[stack addArrangedSubview:clearBgBtn];// SECTION 4: BLUR & DIMMER
+[stack addArrangedSubview:[self sectionLabel:@"WALLPAPER BLUR & DARKNESS"]];
+UISegmentedControl *blurSeg = [[UISegmentedControl alloc] initWithItems:@[@"No Blur", @"Dark Glass", @"Light Glass", @"Frosted"]];
+blurSeg.selectedSegmentIndex = [[NSUserDefaults standardUserDefaults] integerForKey:@"LCThemeBlurMode"];
+[blurSeg addTarget:self action:@selector(blurChanged:) forControlEvents:UIControlEventValueChanged];
+[stack addArrangedSubview:blurSeg];UISlider *dimSlider = [[UISlider alloc] init];
+dimSlider.minimumValue = 0.0;
+dimSlider.maximumValue = 0.85;
+dimSlider.value = [[NSUserDefaults standardUserDefaults] floatForKey:@"LCThemeDimAlpha"];
+[dimSlider addTarget:self action:@selector(dimChanged:) forControlEvents:UIControlEventValueChanged];
+[stack addArrangedSubview:dimSlider];// SECTION 5: APPEARANCE & BUTTON ICON
+[stack addArrangedSubview:[self sectionLabel:@"INTERFACE MODE & BUTTON ICON"]];
+UISegmentedControl *modeSeg = [[UISegmentedControl alloc] initWithItems:@[@"System", @"Force Dark", @"Force Light"]];
+modeSeg.selectedSegmentIndex = [[NSUserDefaults standardUserDefaults] integerForKey:@"LCThemeAppearance"];
+[modeSeg addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
+[stack addArrangedSubview:modeSeg];UISegmentedControl *iconSeg = [[UISegmentedControl alloc] initWithItems:@[@"🎨 Palette", @"✨ Sparkles", @"🌙 Moon", @"• Mini Dot"]];
+iconSeg.selectedSegmentIndex = [[NSUserDefaults standardUserDefaults] integerForKey:@"LCThemeButtonIcon"];
+[iconSeg addTarget:self action:@selector(iconChanged:) forControlEvents:UIControlEventValueChanged];
+[stack addArrangedSubview:iconSeg];// RESET
+UIButton *resetBtn = [self actionButton:@"⚠️ Reset All Theme Settings" color:[UIColor systemRedColor] textColor:[UIColor whiteColor]];
+[resetBtn addTarget:self action:@selector(resetAll) forControlEvents:UIControlEventTouchUpInside];
+[stack addArrangedSubview:resetBtn];
+}
+• (UILabel *)sectionLabel:(NSString *)text {
+UILabel *lbl = [[UILabel alloc] init];
+lbl.text = text;
+lbl.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+lbl.textColor = [UIColor secondaryLabelColor];
+return lbl;
+}
+• (UIButton *)actionButton:(NSString *)title color:(UIColor *)bg textColor:(UIColor *)fg {
+UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+[btn setTitle:title forState:UIControlStateNormal];
+[btn setTitleColor:fg forState:UIControlStateNormal];
+btn.backgroundColor = bg;
+btn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+btn.layer.cornerRadius = 12;
+[btn.heightAnchor constraintEqualToConstant:44].active = YES;
+return btn;
+}
+• (void)triggerUpdate {
+if (self.onUpdate) self.onUpdate();
+}
+• (void)pickAccent:(UIButton *)sender {
+[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"LCThemeCustomHex"];
+[[NSUserDefaults standardUserDefaults] setInteger:sender.tag forKey:@"LCThemeIndex"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+[self triggerUpdate];
+}
+• (void)promptHexColor {
+UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Custom Hex Color"
+message:@"Enter a 6-digit hex code (e.g. #FF007F):"
+preferredStyle:UIAlertControllerStyleAlert];
+[alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull tf) {
+tf.placeholder = @"#FF007F";
+}];
+[alert addAction:[UIAlertAction actionWithTitle:@"Apply" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+NSString *val = alert.textFields.firstObject.text;
+if (val.length >= 6) {
+[[NSUserDefaults standardUserDefaults] setObject:val forKey:@"LCThemeCustomHex"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+[self triggerUpdate];
+}
+}]];
+[alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+[self presentViewController:alert animated:YES completion:nil];
+}
+• (void)fontChanged:(UISegmentedControl *)seg {
+NSArray *fonts = [[LCThemeController shared] fontPresets];
+NSString *chosen = fonts[seg.selectedSegmentIndex];
+[[NSUserDefaults standardUserDefaults] setObject:chosen forKey:@"LCThemeFontStyle"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+gSelectedFontStyle = chosen;
+[self triggerUpdate];
+}
+• (void)pickPhoto {
+UIImagePickerController *picker = [[UIImagePickerController alloc] init];
+picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+picker.delegate = self;
+[self presentViewController:picker animated:YES completion:nil];
+}
+• (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey,id> *)info {
+UIImage *picked = info[UIImagePickerControllerOriginalImage];
+if (picked) {
+NSData *jpg = UIImageJPEGRepresentation(picked, 0.85);
+[jpg writeToFile:[[LCThemeController shared] savedBgPath] atomically:YES];
+[[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"LCThemeGradientIndex"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+}
+[picker dismissViewControllerAnimated:YES completion:^{
+[self triggerUpdate];
+}];
+}
+• (void)pickGradient:(UIButton *)sender {
+[[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil];
+[[NSUserDefaults standardUserDefaults] setInteger:sender.tag forKey:@"LCThemeGradientIndex"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+[self triggerUpdate];
+}
+• (void)clearBackground {
+[[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil];
+[[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"LCThemeGradientIndex"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+[self triggerUpdate];
+}
+• (void)blurChanged:(UISegmentedControl *)seg {
+[[NSUserDefaults standardUserDefaults] setInteger:seg.selectedSegmentIndex forKey:@"LCThemeBlurMode"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+[self triggerUpdate];
+}
+• (void)dimChanged:(UISlider *)slider {
+[[NSUserDefaults standardUserDefaults] setFloat:slider.value forKey:@"LCThemeDimAlpha"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+[self triggerUpdate];
+}
+• (void)modeChanged:(UISegmentedControl *)seg {
+[[NSUserDefaults standardUserDefaults] setInteger:seg.selectedSegmentIndex forKey:@"LCThemeAppearance"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+[self triggerUpdate];
+}
+• (void)iconChanged:(UISegmentedControl *)seg {
+[[NSUserDefaults standardUserDefaults] setInteger:seg.selectedSegmentIndex forKey:@"LCThemeButtonIcon"];
+[[NSUserDefaults standardUserDefaults] synchronize];
+[self triggerUpdate];
+}
+• (void)resetAll {
+NSArray *keys = @[@"LCThemeIndex", @"LCThemeCustomHex", @"LCThemeFontStyle", @"LCThemeGradientIndex", @"LCThemeBlurMode", @"LCThemeDimAlpha", @"LCThemeAppearance", @"LCThemeButtonIcon"];
+for (NSString *k in keys) {
+[[NSUserDefaults standardUserDefaults] removeObjectForKey:k];
+}
+[[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil];
+[[NSUserDefaults standardUserDefaults] synchronize];
+[self triggerUpdate];
+[self dismissViewControllerAnimated:YES completion:nil];
+}
+• (void)closeStudio {
+[self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
+attribute((constructor))
+static void initThemeTweak(void) {
+[[LCThemeController shared] setup];
+}
