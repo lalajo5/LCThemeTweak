@@ -347,5 +347,5 @@ UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Custom Hex 
 - (void)resetAll { for (NSString *k in @[@"LCThemeIndex", @"LCThemeCustomHex", @"LCThemeFontStyle", @"LCThemeGradientIndex", @"LCThemeBlurMode", @"LCThemeDimAlpha", @"LCThemeAppearance", @"LCThemeButtonIcon"]) [[NSUserDefaults standardUserDefaults] removeObjectForKey:k]; [[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)closeStudio { [self dismissViewControllerAnimated:YES completion:nil]; }
 @end
-attribute((constructor))
+__attribute__((constructor))
 static void initThemeTweak(void) { [[LCThemeController shared] setup]; }
