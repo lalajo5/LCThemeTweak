@@ -222,11 +222,11 @@ NSInteger iconIdx = [[NSUserDefaults standardUserDefaults] integerForKey:@"LCThe
 self.themeButton.backgroundColor = [chosen colorWithAlphaComponent:0.92];
 [win bringSubviewToFront:self.themeButton];
 }
-• (void)handleDrag:(UIPanGestureRecognizer *)pan {
+- (void)handleDrag:(UIPanGestureRecognizer *)pan {
 CGPoint t = [pan translationInView:pan.view.superview];pan.view.center = CGPointMake(pan.view.center.x + t.x, pan.view.center.y + t.y);
 [pan setTranslation:CGPointZero inView:pan.view.superview];
 }
-• (void)openStudio {
+- (void)openStudio {
 UIViewController *rootVC = [self activeWindow].rootViewController;
 while (rootVC.presentedViewController) rootVC = rootVC.presentedViewController;
 LCThemeStudioVC *studio = [[LCThemeStudioVC alloc] init];
