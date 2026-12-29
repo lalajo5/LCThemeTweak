@@ -1,6 +1,7 @@
 # LCThemeTweak
 
 This tweak allows to you to customise how LiveContainer is viewed, As of now, you are able to:
+
 • 10 Accent Color Presets + Custom Hex Color Input: Pick from Default Blue, Cyber Purple, Crimson Red, Neon Green, Royal Gold, Electric Cyan, Hot Pink, Midnight Indigo, Sunset Coral, or Mint, or type any custom #HEX color code (like #FF007F).
 • Custom Font Style Switcher: Switch LiveContainer's text between System Default, Rounded (iOS Soft), Monospace (Hacker/Code), Serif (Classic Editorial), and Avenir Next (Modern).
 • Wallpaper & Gradient Backgrounds:
