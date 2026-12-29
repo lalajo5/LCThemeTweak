@@ -178,7 +178,6 @@ static NSString *gSelectedFontStyle = @"Default";
             self.dimView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
             [self.bgImageView addSubview:self.dimView];
         }
-Use code with caution.
 self.bgImageView.frame = win.bounds;
 self.gradientLayer.frame = self.bgImageView.bounds;
 if (imgData) {
@@ -238,7 +237,7 @@ nav.modalPresentationStyle = UIModalPresentationPageSheet;
 }
 @end
 @implementation LCThemeStudioVC
-• (void)viewDidLoad {
+- (void)viewDidLoad {
 [super viewDidLoad];
 self.title = @"🎨 Theme Studio";
 self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
@@ -310,28 +309,28 @@ iconSeg.selectedSegmentIndex = [[NSUserDefaults standardUserDefaults] integerFor
 [resetBtn addTarget:self action:@selector(resetAll) forControlEvents:UIControlEventTouchUpInside];
 [stack addArrangedSubview:resetBtn];
 }
-• (UILabel *)sec:(NSString *)t { UILabel *l = [[UILabel alloc] init]; l.text = t; l.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]; l.textColor = [UIColor secondaryLabelColor]; return l; }
-• (UIButton *)btn:(NSString *)t bg:(UIColor *)bg fg:(UIColor *)fg { UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem]; [b setTitle:t forState:UIControlStateNormal]; [b setTitleColor:fg forState:UIControlStateNormal]; b.backgroundColor = bg; b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; b.layer.cornerRadius = 12; [b.heightAnchor constraintEqualToConstant:44].active = YES; return b; }
-• (void)upd { if (self.onUpdate) self.onUpdate(); }
-• (void)pickAccent:(UIButton *)s { [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"LCThemeCustomHex"]; [[NSUserDefaults standardUserDefaults] setInteger:s.tag forKey:@"LCThemeIndex"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
-• (void)promptHexColor {
+- (UILabel *)sec:(NSString *)t { UILabel *l = [[UILabel alloc] init]; l.text = t; l.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]; l.textColor = [UIColor secondaryLabelColor]; return l; }
+- (UIButton *)btn:(NSString *)t bg:(UIColor *)bg fg:(UIColor *)fg { UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem]; [b setTitle:t forState:UIControlStateNormal]; [b setTitleColor:fg forState:UIControlStateNormal]; b.backgroundColor = bg; b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; b.layer.cornerRadius = 12; [b.heightAnchor constraintEqualToConstant:44].active = YES; return b; }
+- (void)upd { if (self.onUpdate) self.onUpdate(); }
+- (void)pickAccent:(UIButton *)s { [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"LCThemeCustomHex"]; [[NSUserDefaults standardUserDefaults] setInteger:s.tag forKey:@"LCThemeIndex"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
+- (void)promptHexColor {
 UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Custom Hex Color" message:@"Enter 6-digit hex (e.g. #FF007F):" preferredStyle:UIAlertControllerStyleAlert];
 [a addTextFieldWithConfigurationHandler:^(UITextField *tf) { tf.placeholder = @"#FF007F"; }];
 [a addAction:[UIAlertAction actionWithTitle:@"Apply" style:UIAlertActionStyleDefault handler:^(UIAlertAction *act) { NSString *v = a.textFields.firstObject.text; if (v.length >= 6) { [[NSUserDefaults standardUserDefaults] setObject:v forKey:@"LCThemeCustomHex"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; } }]];
 [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 [self presentViewController:a animated:YES completion:nil];
 }
-• (void)fontChanged:(UISegmentedControl *)s { NSString *c = [[LCThemeController shared] fontPresets][s.selectedSegmentIndex]; [[NSUserDefaults standardUserDefaults] setObject:c forKey:@"LCThemeFontStyle"]; [[NSUserDefaults standardUserDefaults] synchronize]; gSelectedFontStyle = c; [self upd]; }
-• (void)pickPhoto { UIImagePickerController *p = [[UIImagePickerController alloc] init]; p.sourceType = UIImagePickerControllerSourceTypePhotoLibrary; p.delegate = self; [self presentViewController:p animated:YES completion:nil]; }
-• (void)imagePickerController:(UIImagePickerController *)p didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey,id> *)info { UIImage *img = info[UIImagePickerControllerOriginalImage]; if (img) { [UIImageJPEGRepresentation(img, 0.85) writeToFile:[[LCThemeController shared] savedBgPath] atomically:YES]; [[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"LCThemeGradientIndex"]; [[NSUserDefaults standardUserDefaults] synchronize]; } [p dismissViewControllerAnimated:YES completion:^{ [self upd]; }]; }
-• (void)pickGradient:(UIButton *)s { [[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil]; [[NSUserDefaults standardUserDefaults] setInteger:s.tag forKey:@"LCThemeGradientIndex"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
-• (void)clearBackground { [[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil]; [[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"LCThemeGradientIndex"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
-• (void)blurChanged:(UISegmentedControl *)s { [[NSUserDefaults standardUserDefaults] setInteger:s.selectedSegmentIndex forKey:@"LCThemeBlurMode"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
-• (void)dimChanged:(UISlider *)s { [[NSUserDefaults standardUserDefaults] setFloat:s.value forKey:@"LCThemeDimAlpha"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
-• (void)modeChanged:(UISegmentedControl *)s { [[NSUserDefaults standardUserDefaults] setInteger:s.selectedSegmentIndex forKey:@"LCThemeAppearance"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
-• (void)iconChanged:(UISegmentedControl *)s { [[NSUserDefaults standardUserDefaults] setInteger:s.selectedSegmentIndex forKey:@"LCThemeButtonIcon"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
-• (void)resetAll { for (NSString *k in @[@"LCThemeIndex", @"LCThemeCustomHex", @"LCThemeFontStyle", @"LCThemeGradientIndex", @"LCThemeBlurMode", @"LCThemeDimAlpha", @"LCThemeAppearance", @"LCThemeButtonIcon"]) [[NSUserDefaults standardUserDefaults] removeObjectForKey:k]; [[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; [self dismissViewControllerAnimated:YES completion:nil]; }
-• (void)closeStudio { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)fontChanged:(UISegmentedControl *)s { NSString *c = [[LCThemeController shared] fontPresets][s.selectedSegmentIndex]; [[NSUserDefaults standardUserDefaults] setObject:c forKey:@"LCThemeFontStyle"]; [[NSUserDefaults standardUserDefaults] synchronize]; gSelectedFontStyle = c; [self upd]; }
+- (void)pickPhoto { UIImagePickerController *p = [[UIImagePickerController alloc] init]; p.sourceType = UIImagePickerControllerSourceTypePhotoLibrary; p.delegate = self; [self presentViewController:p animated:YES completion:nil]; }
+- (void)imagePickerController:(UIImagePickerController *)p didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey,id> *)info { UIImage *img = info[UIImagePickerControllerOriginalImage]; if (img) { [UIImageJPEGRepresentation(img, 0.85) writeToFile:[[LCThemeController shared] savedBgPath] atomically:YES]; [[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"LCThemeGradientIndex"]; [[NSUserDefaults standardUserDefaults] synchronize]; } [p dismissViewControllerAnimated:YES completion:^{ [self upd]; }]; }
+- (void)pickGradient:(UIButton *)s { [[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil]; [[NSUserDefaults standardUserDefaults] setInteger:s.tag forKey:@"LCThemeGradientIndex"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
+- (void)clearBackground { [[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil]; [[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"LCThemeGradientIndex"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
+- (void)blurChanged:(UISegmentedControl *)s { [[NSUserDefaults standardUserDefaults] setInteger:s.selectedSegmentIndex forKey:@"LCThemeBlurMode"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
+- (void)dimChanged:(UISlider *)s { [[NSUserDefaults standardUserDefaults] setFloat:s.value forKey:@"LCThemeDimAlpha"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
+- (void)modeChanged:(UISegmentedControl *)s { [[NSUserDefaults standardUserDefaults] setInteger:s.selectedSegmentIndex forKey:@"LCThemeAppearance"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
+- (void)iconChanged:(UISegmentedControl *)s { [[NSUserDefaults standardUserDefaults] setInteger:s.selectedSegmentIndex forKey:@"LCThemeButtonIcon"]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; }
+- (void)resetAll { for (NSString *k in @[@"LCThemeIndex", @"LCThemeCustomHex", @"LCThemeFontStyle", @"LCThemeGradientIndex", @"LCThemeBlurMode", @"LCThemeDimAlpha", @"LCThemeAppearance", @"LCThemeButtonIcon"]) [[NSUserDefaults standardUserDefaults] removeObjectForKey:k]; [[NSFileManager defaultManager] removeItemAtPath:[[LCThemeController shared] savedBgPath] error:nil]; [[NSUserDefaults standardUserDefaults] synchronize]; [self upd]; [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)closeStudio { [self dismissViewControllerAnimated:YES completion:nil]; }
 @end
 attribute((constructor))
 static void initThemeTweak(void) { [[LCThemeController shared] setup]; }
