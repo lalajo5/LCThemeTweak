@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: macos-15-intel
+    timeout-minutes: 20
 
     steps:
       - name: Checkout code
@@ -15,12 +16,14 @@ jobs:
 
       - name: Compile ThemeTweak.dylib
         run: |
+          set -euo pipefail
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           clang -arch arm64 \
             -isysroot "$SDK" \
             -miphoneos-version-min=15.0 \
             -dynamiclib \
             -fobjc-arc \
+            -Wno-deprecated-declarations \
             -framework Foundation \
             -framework UIKit \
             -framework CoreGraphics \
@@ -32,8 +35,15 @@ jobs:
             -o ThemeTweak.dylib
           codesign -f -s - ThemeTweak.dylib
 
+      - name: Verify the build
+        run: |
+          set -euo pipefail
+          lipo -info ThemeTweak.dylib
+          otool -L ThemeTweak.dylib
+
       - name: Upload ThemeTweak.dylib
         uses: actions/upload-artifact@v4
         with:
           name: ThemeTweak-dylib
           path: ThemeTweak.dylib
+          if-no-files-found: error
