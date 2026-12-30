@@ -25,6 +25,8 @@ jobs:
             -framework UIKit \
             -framework CoreGraphics \
             -framework QuartzCore \
+            -framework PhotosUI \
+            -framework AudioToolbox \
             -install_name @rpath/ThemeTweak.dylib \
             ThemeTweak.m \
             -o ThemeTweak.dylib
