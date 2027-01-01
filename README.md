@@ -79,6 +79,20 @@ LCThemeTweak adds a draggable floating button to your app. Tap it and a Theme St
 
 ---
 
+## 📥 Installation
+
+1. Download **`ThemeTweak.dylib`** (or **`ThemeTweak.v1.0.dylib`**) from **Releases** (or unzip the `ThemeTweak-dylib` artifact from **Actions**).
+2. Open **LiveContainer** and go to the **Tweaks** tab.
+3. Import `ThemeTweak.dylib` into the root **Tweaks** folder (or into a specific app's tweak folder—do **not** place it inside `UIAddOns`).
+4. Ensure your signing certificate is imported under **LiveContainer -> Settings -> Import Certificate from SideStore/AltStore**.
+5. In the **Tweaks** tab, tap the **Sign** icon at the top right so iOS trusts the `.dylib` (this prevents `code signature invalid (errno=1)` errors).
+6. Launch any app inside LiveContainer—the floating **Theme Studio** button will appear automatically.
+
+> **Note:** Whenever you refresh or rotate your SideStore/AltStore certificate, re-import your certificate in LiveContainer Settings and tap **Sign** in the Tweaks tab again.
+
+---
+
+
 ## 🚀 Quick start
 
 1. Tap the floating button to open **Theme Studio**.
